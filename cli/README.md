@@ -9,6 +9,8 @@ A command-line interface for FFXIV Teamcraft - crafting, gathering, and game dat
 - **Market Board** - Check current prices and sale history via Universalis
 - **Character Lookup** - Search Lodestone for characters and Free Companies
 - **Crafting Lists** - Create and manage local crafting lists
+- **Cloud Sync** - Sync lists with your Teamcraft account
+- **Authentication** - Login with your Teamcraft account
 - **Multi-language** - Support for EN, DE, FR, JA, KO, ZH
 
 ## Installation
@@ -130,6 +132,25 @@ tc fc-search "Company Name"
 tc fc 9234567890123456789
 ```
 
+### Authentication
+
+```bash
+# Login to your Teamcraft account
+tc auth login
+
+# Check authentication status
+tc auth status
+
+# Logout
+tc auth logout
+
+# Register a new account
+tc auth register
+
+# Request password reset
+tc auth reset-password
+```
+
 ### Crafting Lists
 
 ```bash
@@ -148,8 +169,27 @@ tc lists view "Weekly Crafts" --materials
 # Export a list
 tc lists export "Weekly Crafts" --format csv
 
-# Import from Teamcraft
+# Import from Teamcraft (public lists)
 tc lists import https://ffxivteamcraft.com/list/abc123
+```
+
+### Cloud Sync (requires login)
+
+```bash
+# View lists in your Teamcraft account
+tc lists cloud
+
+# Upload a local list to Teamcraft
+tc lists push "My List"
+tc lists push "My List" --public
+
+# Download a list from your account
+tc lists pull abc123def456
+tc lists pull abc123def456 --name "Local Name"
+
+# Sync a list with the cloud
+tc lists sync "My List"
+tc lists sync "My List" --direction push
 ```
 
 ### Configuration
@@ -209,6 +249,16 @@ Configuration is stored in your user config directory:
 - **Market Board**: [Universalis](https://universalis.app/) API
 - **Character Data**: [FFXIV Lodestone](https://na.finalfantasyxiv.com/lodestone/) via Teamcraft's API
 - **Search**: Teamcraft's search API for advanced queries
+- **Cloud Storage**: Firebase/Firestore (same backend as Teamcraft web app)
+
+## Security
+
+Authentication tokens are stored securely:
+- **Linux/macOS**: System keychain via `keyring` library
+- **Windows**: Windows Credential Manager
+- **Fallback**: Encrypted file in config directory with restricted permissions
+
+Your password is never stored locally - only OAuth tokens that can be revoked.
 
 ## Development
 

@@ -443,3 +443,291 @@ def lists_import(url_or_id: str):
 
     except APIError as e:
         print_error(f"Failed to import list: {e}")
+
+
+# ============================================================================
+# Cloud Sync Commands (require authentication)
+# ============================================================================
+
+
+@lists.command("cloud")
+def lists_cloud():
+    """Show lists from your Teamcraft account.
+
+    Requires authentication. Login with: tc auth login
+
+    Examples:
+        tc lists cloud
+    """
+    from ..auth import get_auth
+    from ..firestore import get_firestore, FirestoreError
+
+    auth = get_auth()
+    if not auth.is_logged_in:
+        print_error("Not logged in. Use 'tc auth login' first.")
+        return
+
+    try:
+        firestore = get_firestore()
+        cloud_lists = firestore.get_user_lists()
+
+        if not cloud_lists:
+            print_warning("No lists found in your Teamcraft account.")
+            print_info("Create lists on ffxivteamcraft.com or push local lists with 'tc lists push'")
+            return
+
+        table = Table(title="Teamcraft Cloud Lists", show_header=True, header_style="bold cyan")
+        table.add_column("ID", style="dim", width=24)
+        table.add_column("Name", style="white")
+        table.add_column("Items", justify="right", width=8)
+        table.add_column("Public", width=6)
+
+        for lst in cloud_lists:
+            list_id = lst.get("$key", "?")
+            name = lst.get("name", "Unnamed")
+            items_count = len(lst.get("items", [])) + len(lst.get("finalItems", []))
+            public = "[green]✓[/green]" if lst.get("public") else ""
+
+            table.add_row(list_id, name, str(items_count), public)
+
+        console.print(table)
+        console.print(f"\n[dim]Found {len(cloud_lists)} list(s) in your account[/dim]")
+        console.print("[dim]Use 'tc lists pull <id>' to download a list[/dim]")
+
+    except FirestoreError as e:
+        print_error(f"Failed to fetch cloud lists: {e}")
+
+
+@lists.command("push")
+@click.argument("list_name")
+@click.option("--public/--private", default=False, help="Make the list public.")
+def lists_push(list_name: str, public: bool):
+    """Upload a local list to your Teamcraft account.
+
+    Requires authentication. Login with: tc auth login
+
+    Examples:
+        tc lists push mylist
+        tc lists push mylist --public
+    """
+    from ..auth import get_auth
+    from ..firestore import get_firestore, FirestoreError
+
+    auth = get_auth()
+    if not auth.is_logged_in:
+        print_error("Not logged in. Use 'tc auth login' first.")
+        return
+
+    lists_dir = get_lists_dir()
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in list_name)
+    list_file = lists_dir / f"{safe_name}.json"
+
+    if not list_file.exists():
+        print_error(f"Local list '{list_name}' not found.")
+        return
+
+    with open(list_file, "r", encoding="utf-8") as f:
+        local_data = json.load(f)
+
+    # Convert to Teamcraft list format
+    cloud_data = {
+        "name": local_data.get("name", list_name),
+        "public": public,
+        "items": [],
+        "finalItems": [],
+    }
+
+    # Convert items to Teamcraft format
+    for item in local_data.get("items", []):
+        cloud_data["finalItems"].append({
+            "id": item.get("id"),
+            "amount": item.get("quantity", 1),
+            "done": 0,
+            "used": 0,
+            "yield": 1,
+        })
+
+    try:
+        console.print("[dim]Uploading list...[/dim]")
+        firestore = get_firestore()
+        doc_id = firestore.create_list(cloud_data)
+
+        # Update local file with cloud ID
+        local_data["cloud_id"] = doc_id
+        with open(list_file, "w", encoding="utf-8") as f:
+            json.dump(local_data, f, indent=2)
+
+        print_success(f"Uploaded list '{list_name}' to Teamcraft")
+        console.print(f"[dim]Cloud ID: {doc_id}[/dim]")
+        console.print(f"[cyan]https://ffxivteamcraft.com/list/{doc_id}[/cyan]")
+
+    except FirestoreError as e:
+        print_error(f"Failed to upload list: {e}")
+
+
+@lists.command("pull")
+@click.argument("list_id")
+@click.option("--name", "-n", default=None, help="Local name for the list.")
+def lists_pull(list_id: str, name: str | None):
+    """Download a list from your Teamcraft account.
+
+    Requires authentication. Login with: tc auth login
+
+    Examples:
+        tc lists pull abc123def456
+        tc lists pull abc123def456 --name "My Raid Gear"
+    """
+    import datetime
+    from ..auth import get_auth
+    from ..firestore import get_firestore, FirestoreError
+
+    auth = get_auth()
+    if not auth.is_logged_in:
+        print_error("Not logged in. Use 'tc auth login' first.")
+        return
+
+    try:
+        console.print("[dim]Downloading list...[/dim]")
+        firestore = get_firestore()
+        cloud_list = firestore.get_document("lists", list_id)
+
+        if not cloud_list:
+            print_error(f"List '{list_id}' not found.")
+            return
+
+        # Convert to local format
+        list_name = name or cloud_list.get("name", f"cloud-{list_id[:8]}")
+        local_data = {
+            "name": list_name,
+            "items": [],
+            "created": datetime.datetime.now().isoformat(),
+            "modified": datetime.datetime.now().isoformat(),
+            "cloud_id": list_id,
+        }
+
+        # Extract items from both items and finalItems
+        for item in cloud_list.get("items", []):
+            if isinstance(item, dict) and item.get("id"):
+                local_data["items"].append({
+                    "id": item.get("id"),
+                    "quantity": item.get("amount", 1),
+                })
+
+        for item in cloud_list.get("finalItems", []):
+            if isinstance(item, dict) and item.get("id"):
+                local_data["items"].append({
+                    "id": item.get("id"),
+                    "quantity": item.get("amount", 1),
+                })
+
+        # Save locally
+        lists_dir = get_lists_dir()
+        safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in list_name)
+        list_file = lists_dir / f"{safe_name}.json"
+
+        with open(list_file, "w", encoding="utf-8") as f:
+            json.dump(local_data, f, indent=2)
+
+        print_success(f"Downloaded list '{list_name}' with {len(local_data['items'])} items")
+        console.print(f"[dim]Saved to: {list_file}[/dim]")
+
+    except FirestoreError as e:
+        print_error(f"Failed to download list: {e}")
+
+
+@lists.command("sync")
+@click.argument("list_name")
+@click.option(
+    "--direction",
+    "-d",
+    type=click.Choice(["push", "pull", "both"]),
+    default="both",
+    help="Sync direction."
+)
+def lists_sync(list_name: str, direction: str):
+    """Sync a local list with Teamcraft cloud.
+
+    Requires the list to have been previously pushed or pulled.
+
+    Examples:
+        tc lists sync mylist
+        tc lists sync mylist --direction push
+    """
+    import datetime
+    from ..auth import get_auth
+    from ..firestore import get_firestore, FirestoreError
+
+    auth = get_auth()
+    if not auth.is_logged_in:
+        print_error("Not logged in. Use 'tc auth login' first.")
+        return
+
+    lists_dir = get_lists_dir()
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in list_name)
+    list_file = lists_dir / f"{safe_name}.json"
+
+    if not list_file.exists():
+        print_error(f"Local list '{list_name}' not found.")
+        return
+
+    with open(list_file, "r", encoding="utf-8") as f:
+        local_data = json.load(f)
+
+    cloud_id = local_data.get("cloud_id")
+    if not cloud_id:
+        print_error("This list has no cloud ID. Push it first with 'tc lists push'")
+        return
+
+    try:
+        firestore = get_firestore()
+
+        if direction in ("pull", "both"):
+            # Pull from cloud
+            console.print("[dim]Pulling from cloud...[/dim]")
+            cloud_list = firestore.get_document("lists", cloud_id)
+
+            if cloud_list:
+                # Update local items from cloud
+                local_data["items"] = []
+                for item in cloud_list.get("items", []):
+                    if isinstance(item, dict) and item.get("id"):
+                        local_data["items"].append({
+                            "id": item.get("id"),
+                            "quantity": item.get("amount", 1),
+                        })
+                for item in cloud_list.get("finalItems", []):
+                    if isinstance(item, dict) and item.get("id"):
+                        local_data["items"].append({
+                            "id": item.get("id"),
+                            "quantity": item.get("amount", 1),
+                        })
+                local_data["modified"] = datetime.datetime.now().isoformat()
+                print_info(f"Pulled {len(local_data['items'])} items from cloud")
+
+        if direction in ("push", "both"):
+            # Push to cloud
+            console.print("[dim]Pushing to cloud...[/dim]")
+            cloud_data = {
+                "name": local_data.get("name", list_name),
+                "items": [],
+                "finalItems": [],
+            }
+            for item in local_data.get("items", []):
+                cloud_data["finalItems"].append({
+                    "id": item.get("id"),
+                    "amount": item.get("quantity", 1),
+                    "done": 0,
+                    "used": 0,
+                    "yield": 1,
+                })
+            firestore.update_list(cloud_id, cloud_data)
+            print_info(f"Pushed {len(local_data['items'])} items to cloud")
+
+        # Save local file
+        with open(list_file, "w", encoding="utf-8") as f:
+            json.dump(local_data, f, indent=2)
+
+        print_success(f"Synced list '{list_name}'")
+
+    except FirestoreError as e:
+        print_error(f"Failed to sync list: {e}")

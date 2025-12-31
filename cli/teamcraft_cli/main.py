@@ -11,6 +11,7 @@ from .commands.market import market, market_compare
 from .commands.character import character, character_search, fc, fc_search
 from .commands.config_cmd import config
 from .commands.lists import lists
+from .commands.auth import auth
 
 console = Console()
 
@@ -77,6 +78,7 @@ cli.add_command(fc)
 cli.add_command(fc_search)
 cli.add_command(config)
 cli.add_command(lists)
+cli.add_command(auth)
 
 
 # Additional utility commands
