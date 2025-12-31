@@ -205,14 +205,16 @@ export class AppComponent implements OnInit {
 
   public showAd$ = this.authFacade.user$.pipe(
     map((user) => {
-      return !(user.admin || user.moderator || user.supporter || user.backer);
+      // Ads disabled
+      return false;
     }),
     shareReplay(1)
   );
 
   public showPatreonButton$ = this.authFacade.user$.pipe(
     map((user) => {
-      return !user.supporter && !user.backer;
+      // Support button disabled
+      return false;
     })
   );
 
@@ -655,14 +657,15 @@ export class AppComponent implements OnInit {
         if (!user.supporter && !user.admin && this.settings.theme.name === 'CUSTOM') {
           this.settings.theme = Theme.DEFAULT;
         }
-        if (!user.supporter && !increasedPageViews && !this.overlay && !this.childWindow) {
-          const viewTriggersForPatreonPopup = [20, 200, 500];
-          this.settings.pageViews++;
-          increasedPageViews = true;
-          if (viewTriggersForPatreonPopup.indexOf(this.settings.pageViews) > -1) {
-            this.patreonService.showSupportUsPopup();
-          }
-        }
+        // Support popup disabled
+        // if (!user.supporter && !increasedPageViews && !this.overlay && !this.childWindow) {
+        //   const viewTriggersForPatreonPopup = [20, 200, 500];
+        //   this.settings.pageViews++;
+        //   increasedPageViews = true;
+        //   if (viewTriggersForPatreonPopup.indexOf(this.settings.pageViews) > -1) {
+        //     this.patreonService.showSupportUsPopup();
+        //   }
+        // }
       });
 
       this.settings.themeChange$.subscribe((change) => {

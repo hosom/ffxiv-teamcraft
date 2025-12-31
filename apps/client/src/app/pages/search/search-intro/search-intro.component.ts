@@ -81,7 +81,8 @@ export class SearchIntroComponent {
 
   public showPatreonButton$ = this.authFacade.user$.pipe(
     map(user => {
-      return !user.supporter;
+      // Support button disabled
+      return false;
     })
   );
 
